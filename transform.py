@@ -105,14 +105,18 @@ def limpiar_spark(transacciones: SparkDataFrame) -> SparkDataFrame:
     resultado = transacciones
 
     fecha_original = F.col("fecha")
+    parsear_fecha = (
+        F.try_to_date
+        if hasattr(F, "try_to_date")
+        else F.to_date
+    )
     fecha_normalizada = F.coalesce(
-        F.to_timestamp(fecha_original).cast("date"),
-        F.to_date(fecha_original, "yyyy-MM-dd"),
-        F.to_date(fecha_original, "yyyy/MM/dd"),
-        F.to_date(fecha_original, "dd/MM/yyyy"),
-        F.to_date(fecha_original, "MM/dd/yyyy"),
-        F.to_date(fecha_original, "dd-MM-yyyy"),
-        F.to_date(fecha_original, "yyyyMMdd"),
+        parsear_fecha(fecha_original, "yyyy-MM-dd"),
+        parsear_fecha(fecha_original, "yyyy/MM/dd"),
+        parsear_fecha(fecha_original, "dd/MM/yyyy"),
+        parsear_fecha(fecha_original, "MM/dd/yyyy"),
+        parsear_fecha(fecha_original, "dd-MM-yyyy"),
+        parsear_fecha(fecha_original, "yyyyMMdd"),
     )
 
     invalidas = resultado.filter(
@@ -127,7 +131,11 @@ def limpiar_spark(transacciones: SparkDataFrame) -> SparkDataFrame:
     )
 
     monto_original = F.col("monto")
-    monto_normalizado = monto_original.cast("double")
+    monto_normalizado = (
+        F.try_cast(monto_original, "double")
+        if hasattr(F, "try_cast")
+        else monto_original.cast("double")
+    )
     montos_invalidos = resultado.filter(
         monto_original.isNotNull() & monto_normalizado.isNull()
     ).limit(1)
@@ -149,7 +157,7 @@ def limpiar_spark(transacciones: SparkDataFrame) -> SparkDataFrame:
 
     filas_iniciales = resultado.count()
     resultado = resultado.filter(
-        F.col("monto").isNull() | ~F.col("monto").lt(0)
+        F.col("monto").isNull() | (F.col("monto") >= 0)
     )
     filas_descartadas = filas_iniciales - resultado.count()
     logger.info(
