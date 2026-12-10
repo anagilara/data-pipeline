@@ -6,7 +6,7 @@ import pandera.pandas as pa
 TRANSACCIONES_SCHEMA = pa.DataFrameSchema(
     {
         "id": pa.Column(pa.Int64),
-        "fecha": pa.Column(pa.String, nullable=True),
+        "fecha": pa.Column(pa.String),
         "cuenta": pa.Column(pa.String, nullable=True),
         "monto": pa.Column(pa.Float64, nullable=True),
         "moneda": pa.Column(pa.String, nullable=True),
