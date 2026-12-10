@@ -1,8 +1,9 @@
 import unittest
 
 import pandas as pd
+import pytest
 
-from transform import limpiar, validar_cuenta
+from transform import limpiar, limpiar_spark, validar_cuenta
 
 
 class LimpiarTest(unittest.TestCase):
@@ -62,6 +63,84 @@ class LimpiarTest(unittest.TestCase):
             resultado["canal"].tolist(),
             ["BM", "AG", "VE", "app"],
         )
+
+
+@pytest.fixture(scope="module")
+def spark_session():
+    pyspark = pytest.importorskip("pyspark")
+    spark = (
+        pyspark.sql.SparkSession.builder.master("local[1]")
+        .appName("limpiar-spark-tests")
+        .config("spark.ui.enabled", "false")
+        .getOrCreate()
+    )
+    yield spark
+    spark.stop()
+
+
+def test_limpiar_spark_conserva_nulos(spark_session) -> None:
+    transacciones = spark_session.createDataFrame(
+        [
+            ("2025-01-15", 100.0, None),
+            (None, None, "CTA-0002"),
+        ],
+        ["fecha", "monto", "cuenta"],
+    )
+
+    resultado = limpiar_spark(transacciones)
+    filas = resultado.collect()
+
+    assert filas[0]["cuenta"] is None
+    assert filas[0]["monto"] == 100.0
+    assert filas[1]["fecha"] is None
+    assert filas[1]["monto"] is None
+
+
+def test_limpiar_spark_conserva_filas_duplicadas(spark_session) -> None:
+    transacciones = spark_session.createDataFrame(
+        [
+            ("2025-01-15", 100.0),
+            ("2025-01-15", 100.0),
+        ],
+        ["fecha", "monto"],
+    )
+
+    resultado = limpiar_spark(transacciones)
+
+    assert resultado.count() == 2
+
+
+def test_limpiar_spark_descarta_montos_negativos(spark_session) -> None:
+    transacciones = spark_session.createDataFrame(
+        [
+            ("2025-01-15", 100.0),
+            ("2025-01-16", -25.0),
+            ("2025-01-17", None),
+        ],
+        ["fecha", "monto"],
+    )
+
+    resultado = limpiar_spark(transacciones)
+
+    filas = resultado.collect()
+
+    assert sorted(fila["monto"] for fila in filas if fila["monto"] is not None) == [
+        100.0
+    ]
+    assert sum(fila["monto"] is None for fila in filas) == 1
+
+
+def test_limpiar_spark_rechaza_fecha_invalida(spark_session) -> None:
+    transacciones = spark_session.createDataFrame(
+        [("fecha-invalida", 100.0)],
+        ["fecha", "monto"],
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="El campo fecha contiene un valor no válido",
+    ):
+        limpiar_spark(transacciones)
 
 
 if __name__ == "__main__":
